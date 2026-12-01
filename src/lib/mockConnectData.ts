@@ -31,16 +31,23 @@ export interface Integration {
   label: string;
   /** Bootstrap icon — stands in for the provider logo. */
   icon: string;
-  credential: DamCredential | null;
+  credentials: DamCredential[];
   /** Box only: connected via Client Credentials Grant. */
   isCcg?: boolean;
 }
 
+/** INT-369: max connected accounts per integration type. */
+export const MAX_ACCOUNTS = 3;
+
 export type IntegrationStatus = "connected" | "reauthorize" | "not-connected";
 
+export function getCredentialStatus(credential: DamCredential | null | undefined): IntegrationStatus {
+  if (!credential) return "not-connected";
+  return credential.status === "ACTIVE" ? "connected" : "reauthorize";
+}
+
 export function getIntegrationStatus(integration: Integration): IntegrationStatus {
-  if (!integration.credential) return "not-connected";
-  return integration.credential.status === "ACTIVE" ? "connected" : "reauthorize";
+  return getCredentialStatus(integration.credentials[0]);
 }
 
 export const INTEGRATION_STATUS_LABELS: Record<IntegrationStatus, string> = {
@@ -58,23 +65,22 @@ const cred = (damType: string, name: string, authorizedBy: string, status: Crede
 });
 
 export const mockIntegrations: Integration[] = [
-  { damType: "BOX", label: "Box", icon: "bi-box", credential: cred("BOX", "Team Box", "Amber Chen"), isCcg: true },
-  { damType: "DROPBOX", label: "Dropbox", icon: "bi-dropbox", credential: cred("DROPBOX", "Photo Dept Dropbox", "Marcus Webb") },
-  { damType: "SLACK", label: "Slack", icon: "bi-slack", credential: cred("SLACK", "Greenfly Workspace", "Amber Chen") },
-  { damType: "GOOGLE_DRIVE", label: "Google Drive", icon: "bi-google", credential: cred("GOOGLE_DRIVE", "Social Team Drive", "Priya Natarajan", "INVALID") },
-  { damType: "GOOGLE_PHOTOS", label: "Google Photos", icon: "bi-images", credential: null },
-  { damType: "MICROSOFT_TEAMS", label: "Microsoft Teams", icon: "bi-microsoft-teams", credential: null },
-  { damType: "ONEDRIVE", label: "OneDrive", icon: "bi-cloud", credential: cred("ONEDRIVE", "Broadcast OneDrive", "Jordan Price") },
-  { damType: "FRAME_IO", label: "Frame.io", icon: "bi-film", credential: cred("FRAME_IO", "Post Production", "Marcus Webb", "INVALID") },
-  { damType: "BYNDER", label: "Bynder", icon: "bi-collection", credential: null },
-  { damType: "CANTO", label: "Canto", icon: "bi-hdd-stack", credential: null },
-  { damType: "PHOTOSHELTER", label: "PhotoShelter", icon: "bi-camera", credential: cred("PHOTOSHELTER", "Game Day Archive", "Jordan Price") },
-  { damType: "SMUGMUG", label: "SmugMug", icon: "bi-camera2", credential: null },
+  { damType: "BOX", label: "Box", icon: "bi-box", credentials: [cred("BOX", "Team Box", "Amber Chen"), cred("BOX", "Legal Box", "Priya Natarajan"), cred("BOX", "Archive Box", "Jordan Price"), cred("BOX", "Vendor Box", "Marcus Webb")], isCcg: true },
+  { damType: "DROPBOX", label: "Dropbox", icon: "bi-dropbox", credentials: [cred("DROPBOX", "Photo Dept Dropbox", "Marcus Webb"), cred("DROPBOX", "Agency Dropbox", "Amber Chen")] },
+  { damType: "SLACK", label: "Slack", icon: "bi-slack", credentials: [cred("SLACK", "Greenfly Workspace", "Amber Chen"), cred("SLACK", "Partner Workspace", "Marcus Webb"), cred("SLACK", "Sponsors Workspace", "Jordan Price")] },
+  { damType: "GOOGLE_DRIVE", label: "Google Drive", icon: "bi-google", credentials: [cred("GOOGLE_DRIVE", "Social Team Drive", "Priya Natarajan", "INVALID")] },
+  { damType: "GOOGLE_PHOTOS", label: "Google Photos", icon: "bi-images", credentials: [] },
+  { damType: "MICROSOFT_TEAMS", label: "Microsoft Teams", icon: "bi-microsoft-teams", credentials: [] },
+  { damType: "ONEDRIVE", label: "OneDrive", icon: "bi-cloud", credentials: [cred("ONEDRIVE", "Broadcast OneDrive", "Jordan Price")] },
+  { damType: "FRAME_IO", label: "Frame.io", icon: "bi-film", credentials: [cred("FRAME_IO", "Post Production", "Marcus Webb", "INVALID")] },
+  { damType: "BYNDER", label: "Bynder", icon: "bi-collection", credentials: [] },
+  { damType: "CANTO", label: "Canto", icon: "bi-hdd-stack", credentials: [] },
+  { damType: "PHOTOSHELTER", label: "PhotoShelter", icon: "bi-camera", credentials: [cred("PHOTOSHELTER", "Game Day Archive", "Jordan Price")] },
+  { damType: "SMUGMUG", label: "SmugMug", icon: "bi-camera2", credentials: [] },
 ];
 
 const connectedCredentials = mockIntegrations
-  .map((i) => i.credential)
-  .filter((c): c is DamCredential => !!c);
+  .flatMap((i) => i.credentials);
 
 const credByType = (damType: string) => connectedCredentials.find((c) => c.damType === damType)!;
 

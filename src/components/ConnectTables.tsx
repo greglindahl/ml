@@ -27,9 +27,11 @@ import {
   getExportDisplayStatus,
   getImportDisplayStatus,
   getImportRunState,
-  getIntegrationStatus,
+  getCredentialStatus,
+  MAX_ACCOUNTS,
   type ConnectExport,
   type ConnectGalleryRef,
+  type DamCredential,
   type DamImport,
   type Integration,
   type RoutingRule,
@@ -508,24 +510,34 @@ export function IntegrationsTable({
   onDisconnect,
 }: {
   integrations: Integration[];
-  onAuthorize: (integration: Integration) => void;
-  onDisconnect: (integration: Integration) => void;
+  onAuthorize: (integration: Integration, credential: DamCredential | null) => void;
+  onDisconnect: (integration: Integration, credential: DamCredential) => void;
 }) {
+  const rows = integrations.flatMap((integration) => {
+    const list: { integration: Integration; credential: DamCredential | null; first: boolean; isAdd: boolean }[] =
+      integration.credentials.map((credential, idx) => ({ integration, credential, first: idx === 0, isAdd: false }));
+    if (integration.credentials.length < MAX_ACCOUNTS) {
+      list.push({ integration, credential: null, first: list.length === 0, isAdd: list.length > 0 });
+    }
+    return list;
+  });
+
   return (
     <TableShell>
       <TableHeader>
         <TableRow className="bg-[#f9fbfd]">
           <HeadCell label="Integration" />
+          <HeadCell label="Account" />
           <HeadCell label="Status" />
           <HeadCell label="Details" />
           <HeadCell label="Action" className="text-right" />
         </TableRow>
       </TableHeader>
       <TableBody>
-        {integrations.map((integration) => {
-          const status = getIntegrationStatus(integration);
+        {rows.map(({ integration, credential, isAdd }) => {
+          const status = getCredentialStatus(credential);
           return (
-            <TableRow key={integration.damType} className="text-[13px]">
+            <TableRow key={credential?.id ?? `${integration.damType}-add`} className="text-[13px]">
               <TableCell>
                 <span className="inline-flex items-center gap-3">
                   <span className="w-9 h-9 rounded-md bg-muted inline-flex items-center justify-center flex-shrink-0">
@@ -533,6 +545,13 @@ export function IntegrationsTable({
                   </span>
                   <span className="font-medium">{integration.label}</span>
                 </span>
+              </TableCell>
+              <TableCell>
+                {credential ? (
+                  <span className="font-medium">{credential.name}</span>
+                ) : isAdd ? (
+                  <span className="text-muted-foreground">Add another account</span>
+                ) : null}
               </TableCell>
               <TableCell>
                 {status === "connected" && (
@@ -548,21 +567,18 @@ export function IntegrationsTable({
                         </Tooltip>
                       )}
                     </span>
-                    <span className="text-muted-foreground text-[12px]">Authorized by: {integration.credential!.authorizedBy}</span>
+                    <span className="text-muted-foreground text-[12px]">Authorized by: {credential!.authorizedBy}</span>
                   </div>
                 )}
                 {status === "reauthorize" && (
                   <span className="inline-flex items-start gap-1.5 text-destructive max-w-[320px]">
                     <i className="bi bi-exclamation-triangle mt-0.5" />
-                    {integration.label} has been disconnected. Please select reauthorize to reconnect.
+                    {credential!.name} has been disconnected. Please select reauthorize to reconnect.
                   </span>
                 )}
               </TableCell>
               <TableCell>
-                {integration.damType === "SLACK" && integration.credential && (
-                  <span className="text-muted-foreground">{integration.credential.name}</span>
-                )}
-                {integration.damType === "BOX" && (
+                {integration.damType === "BOX" && credential && (
                   <button className="text-primary hover:underline">
                     {integration.isCcg ? "Edit CCG settings…" : "Switch to CCG…"}
                   </button>
@@ -570,13 +586,15 @@ export function IntegrationsTable({
               </TableCell>
               <TableCell className="text-right">
                 {status === "not-connected" && (
-                  <Button size="sm" className="h-8" onClick={() => onAuthorize(integration)}>Authorize</Button>
+                  <Button size="sm" className="h-8" onClick={() => onAuthorize(integration, null)}>
+                    {isAdd ? "Add account" : "Authorize"}
+                  </Button>
                 )}
                 {status === "connected" && (
-                  <Button size="sm" variant="outline" className="h-8" onClick={() => onDisconnect(integration)}>Disconnect</Button>
+                  <Button size="sm" variant="outline" className="h-8" onClick={() => onDisconnect(integration, credential!)}>Disconnect</Button>
                 )}
                 {status === "reauthorize" && (
-                  <Button size="sm" variant="destructive" className="h-8" onClick={() => onAuthorize(integration)}>Reauthorize</Button>
+                  <Button size="sm" variant="destructive" className="h-8" onClick={() => onAuthorize(integration, credential)}>Reauthorize</Button>
                 )}
               </TableCell>
             </TableRow>

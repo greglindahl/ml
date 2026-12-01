@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
 import "bootstrap-icons/font/bootstrap-icons.css";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
 import { SectionTabs } from "@/components/SectionTabs";
 import { EmptyState } from "@/components/EmptyState";
 import { useScreenSlug, validTab } from "@/hooks/useScreenSlug";
 import { toast } from "@/hooks/use-toast";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { ListToolbar, useListControls } from "./ListToolbar";
 import { CREATED_DATE_OPTIONS, matchesFilter, type ListFilterDef, type ListPillDef } from "./ListFilters";
 import {
@@ -28,7 +31,7 @@ import {
   getExportDisplayStatus,
   getImportDisplayStatus,
   getImportRunState,
-  getIntegrationStatus,
+  getCredentialStatus,
   mockExports,
   mockImports,
   mockIntegrations,
@@ -36,6 +39,7 @@ import {
   uniqueBy,
   type ConnectExport,
   type DamImport,
+  type DamCredential,
   type Integration,
   type RoutingRule,
 } from "@/lib/mockConnectData";
@@ -349,13 +353,35 @@ function IntegrationsTab({ integrations, onChange }: { integrations: Integration
   const rows = useMemo(
     () =>
       integrations.filter(
-        (i) => includesText(search, i.label, i.credential?.name) && matchesFilter(filters, "status", getIntegrationStatus(i)),
+        (i) =>
+          (includesText(search, i.label) || i.credentials.some((c) => includesText(search, c.name))) &&
+          matchesFilter(filters, "status", i.credentials.length ? i.credentials.map(getCredentialStatus) : "not-connected"),
       ),
     [integrations, search, filters],
   );
 
-  const setCredential = (target: Integration, credential: Integration["credential"]) =>
-    onChange(integrations.map((i) => (i.damType === target.damType ? { ...i, credential } : i)));
+  const [adding, setAdding] = useState<Integration | null>(null);
+  const [newName, setNewName] = useState("");
+  const [redirecting, setRedirecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState<{ integration: Integration; credential: DamCredential } | null>(null);
+
+  const patch = (target: Integration, credentials: DamCredential[]) =>
+    onChange(integrations.map((i) => (i.damType === target.damType ? { ...i, credentials } : i)));
+
+  const connect = (target: Integration, name: string, replaceId?: string) => {
+    const credential: DamCredential = {
+      id: `cred-${target.damType.toLowerCase()}-${Date.now()}`,
+      name,
+      damType: target.damType,
+      status: "ACTIVE",
+      authorizedBy: "You",
+    };
+    patch(
+      target,
+      replaceId ? target.credentials.map((c) => (c.id === replaceId ? { ...credential, id: c.id } : c)) : [...target.credentials, credential],
+    );
+    toast({ title: `${name} is now connected.` });
+  };
 
   return (
     <>
@@ -367,23 +393,69 @@ function IntegrationsTab({ integrations, onChange }: { integrations: Integration
         ) : (
           <IntegrationsTable
             integrations={rows}
-            onAuthorize={(i) => {
-              setCredential(i, {
-                id: `cred-${i.damType.toLowerCase()}`,
-                name: i.credential?.name ?? i.label,
-                damType: i.damType,
-                status: "ACTIVE",
-                authorizedBy: "You",
-              });
-              toast({ title: `${i.label} is now connected.` });
+            onAuthorize={(i, credential) => {
+              if (credential) return connect(i, credential.name, credential.id);
+              if (i.credentials.length === 0) return connect(i, i.label);
+              setNewName("");
+              setAdding(i);
             }}
-            onDisconnect={(i) => {
-              setCredential(i, null);
-              toast({ title: `${i.label} disconnected` });
-            }}
+            onDisconnect={(i, credential) => setDisconnecting({ integration: i, credential })}
           />
         )}
       </div>
+      <AlertDialog open={!!disconnecting} onOpenChange={(open) => !open && setDisconnecting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Disconnect Integration</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to disconnect {disconnecting?.integration.label} · {disconnecting?.credential.name}? Once disconnected, all active imports using {disconnecting?.credential.name} will stop running.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                const { integration: i, credential } = disconnecting!;
+                patch(i, i.credentials.filter((c) => c.id !== credential.id));
+                toast({ title: `${i.label} · ${credential.name} disconnected` });
+              }}
+            >
+              Disconnect
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Dialog open={!!adding} onOpenChange={(open) => !open && setAdding(null)}>
+        <DialogContent className="sm:max-w-[420px]">
+          <DialogHeader>
+            <DialogTitle>Name this {adding?.label} account</DialogTitle>
+            <DialogDescription>
+              This is how you'll tell your {adding?.label} accounts apart when creating imports. You'll then be taken to {adding?.label} to sign in.
+            </DialogDescription>
+          </DialogHeader>
+          <Input autoFocus placeholder="e.g. Agency Dropbox" value={newName} disabled={redirecting} onChange={(e) => setNewName(e.target.value)} />
+          <DialogFooter>
+            <Button variant="outline" disabled={redirecting} onClick={() => setAdding(null)}>Cancel</Button>
+            <Button
+              disabled={!newName.trim() || redirecting}
+              onClick={() => {
+                const target = adding!;
+                const name = newName.trim();
+                setRedirecting(true);
+                // Stands in for the full-page OAuth round trip to the provider and back.
+                setTimeout(() => {
+                  connect(target, name);
+                  setRedirecting(false);
+                  setAdding(null);
+                }, 1500);
+              }}
+            >
+              {redirecting ? `Redirecting to ${adding?.label}…` : "Continue to sign in"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
