@@ -527,7 +527,7 @@ export function IntegrationsTable({
       <TableHeader>
         <TableRow className="bg-[#f9fbfd]">
           <HeadCell label="Integration" />
-          <HeadCell label="Account" />
+          <HeadCell label="Name" />
           <HeadCell label="Status" />
           <HeadCell label="Details" />
           <HeadCell label="Action" className="text-right" />

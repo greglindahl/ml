@@ -445,7 +445,17 @@ function IntegrationsTab({ integrations, onChange }: { integrations: Integration
                 setRedirecting(true);
                 // Stands in for the full-page OAuth round trip to the provider and back.
                 setTimeout(() => {
-                  connect(target, name);
+                  // Prototype stand-in: reusing an existing name simulates signing in as an already-connected account.
+                  const existing = target.credentials.find((c) => c.name.toLowerCase() === name.toLowerCase());
+                  if (existing) {
+                    toast({
+                      variant: "destructive",
+                      title: `${target.label} failed to authenticate.`,
+                      description: `That ${target.label} account is already connected as ${existing.name}. Sign in with a different account.`,
+                    });
+                  } else {
+                    connect(target, name);
+                  }
                   setRedirecting(false);
                   setAdding(null);
                 }, 1500);
