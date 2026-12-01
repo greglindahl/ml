@@ -5,18 +5,15 @@ import { SectionTabs } from "@/components/SectionTabs";
 import { EmptyState } from "@/components/EmptyState";
 import { useScreenSlug, validTab } from "@/hooks/useScreenSlug";
 import { toast } from "@/hooks/use-toast";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ListToolbar, useListControls } from "./ListToolbar";
+import { INTEGRATION_VARIANTS, IntegrationsTab, type IntegrationsVariant } from "./ConnectIntegrations";
 import { CREATED_DATE_OPTIONS, matchesFilter, type ListFilterDef, type ListPillDef } from "./ListFilters";
 import {
   EXPORT_COLUMNS,
   ExportsTable,
   IMPORT_COLUMNS,
   ImportsTable,
-  IntegrationsTable,
   ROUTING_RULE_COLUMNS,
   RoutingRulesTable,
 } from "./ConnectTables";
@@ -338,139 +335,6 @@ function RoutingRulesTab({ rules, onChange }: { rules: RoutingRule[]; onChange: 
 }
 
 // ---------------------------------------------------------------------------
-// Integrations
-// ---------------------------------------------------------------------------
-
-const INTEGRATION_FILTERS: ListFilterDef[] = [
-  { id: "status", proposed: true, label: "Status", icon: "bi-activity", options: options(INTEGRATION_STATUS_LABELS) },
-];
-const INTEGRATION_FILTER_SETTINGS = toSettings(INTEGRATION_FILTERS);
-
-function IntegrationsTab({ integrations, onChange }: { integrations: Integration[]; onChange: (next: Integration[]) => void }) {
-  const controls = useListControls("connect.integrations", { filters: INTEGRATION_FILTER_SETTINGS });
-  const { search, filters } = controls;
-
-  const rows = useMemo(
-    () =>
-      integrations.filter(
-        (i) =>
-          (includesText(search, i.label) || i.credentials.some((c) => includesText(search, c.name))) &&
-          matchesFilter(filters, "status", i.credentials.length ? i.credentials.map(getCredentialStatus) : "not-connected"),
-      ),
-    [integrations, search, filters],
-  );
-
-  const [adding, setAdding] = useState<Integration | null>(null);
-  const [newName, setNewName] = useState("");
-  const [redirecting, setRedirecting] = useState(false);
-  const [disconnecting, setDisconnecting] = useState<{ integration: Integration; credential: DamCredential } | null>(null);
-
-  const patch = (target: Integration, credentials: DamCredential[]) =>
-    onChange(integrations.map((i) => (i.damType === target.damType ? { ...i, credentials } : i)));
-
-  const connect = (target: Integration, name: string, replaceId?: string) => {
-    const credential: DamCredential = {
-      id: `cred-${target.damType.toLowerCase()}-${Date.now()}`,
-      name,
-      damType: target.damType,
-      status: "ACTIVE",
-      authorizedBy: "You",
-    };
-    patch(
-      target,
-      replaceId ? target.credentials.map((c) => (c.id === replaceId ? { ...credential, id: c.id } : c)) : [...target.credentials, credential],
-    );
-    toast({ title: `${name} is now connected.` });
-  };
-
-  return (
-    <>
-      {/* No gear: prod's integrations list has no pagination or column manager. */}
-      <ListToolbar controls={controls} filterDefs={INTEGRATION_FILTERS} searchPlaceholder="Search integrations" sheetTitle="Integration Filters" searchProposed />
-      <div className="min-h-[400px]">
-        {rows.length === 0 ? (
-          <EmptyState icon="bi-plug" title="No integrations found." onClearAll={controls.clearAll} />
-        ) : (
-          <IntegrationsTable
-            integrations={rows}
-            onAuthorize={(i, credential) => {
-              if (credential) return connect(i, credential.name, credential.id);
-              if (i.credentials.length === 0) return connect(i, i.label);
-              setNewName("");
-              setAdding(i);
-            }}
-            onDisconnect={(i, credential) => setDisconnecting({ integration: i, credential })}
-          />
-        )}
-      </div>
-      <AlertDialog open={!!disconnecting} onOpenChange={(open) => !open && setDisconnecting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect Integration</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to disconnect {disconnecting?.integration.label} · {disconnecting?.credential.name}? Once disconnected, all active imports using {disconnecting?.credential.name} will stop running.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => {
-                const { integration: i, credential } = disconnecting!;
-                patch(i, i.credentials.filter((c) => c.id !== credential.id));
-                toast({ title: `${i.label} · ${credential.name} disconnected` });
-              }}
-            >
-              Disconnect
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <Dialog open={!!adding} onOpenChange={(open) => !open && setAdding(null)}>
-        <DialogContent className="sm:max-w-[420px]">
-          <DialogHeader>
-            <DialogTitle>Name this {adding?.label} account</DialogTitle>
-            <DialogDescription>
-              This is how you'll tell your {adding?.label} accounts apart when creating imports. You'll then be taken to {adding?.label} to sign in.
-            </DialogDescription>
-          </DialogHeader>
-          <Input autoFocus placeholder="e.g. Agency Dropbox" value={newName} disabled={redirecting} onChange={(e) => setNewName(e.target.value)} />
-          <DialogFooter>
-            <Button variant="outline" disabled={redirecting} onClick={() => setAdding(null)}>Cancel</Button>
-            <Button
-              disabled={!newName.trim() || redirecting}
-              onClick={() => {
-                const target = adding!;
-                const name = newName.trim();
-                setRedirecting(true);
-                // Stands in for the full-page OAuth round trip to the provider and back.
-                setTimeout(() => {
-                  // Prototype stand-in: reusing an existing name simulates signing in as an already-connected account.
-                  const existing = target.credentials.find((c) => c.name.toLowerCase() === name.toLowerCase());
-                  if (existing) {
-                    toast({
-                      variant: "destructive",
-                      title: `${target.label} failed to authenticate.`,
-                      description: `That ${target.label} account is already connected as ${existing.name}. Sign in with a different account.`,
-                    });
-                  } else {
-                    connect(target, name);
-                  }
-                  setRedirecting(false);
-                  setAdding(null);
-                }, 1500);
-              }}
-            >
-              {redirecting ? `Redirecting to ${adding?.label}…` : "Continue to sign in"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Screen
 // ---------------------------------------------------------------------------
 
@@ -492,7 +356,19 @@ export function ConnectScreen({ isMobile = false, initialTab }: ConnectScreenPro
   const [rules, setRules] = useState(mockRoutingRules);
   const [integrations, setIntegrations] = useState(mockIntegrations);
 
-  const cta = CTA_LABELS[activeTab];
+  const [variant, setVariant] = useState<IntegrationsVariant>(() => {
+    const v = new URLSearchParams(window.location.search).get("variant");
+    return INTEGRATION_VARIANTS.some((o) => o.value === v) ? (v as IntegrationsVariant) : "table";
+  });
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const changeVariant = (v: IntegrationsVariant) => {
+    setVariant(v);
+    const url = new URL(window.location.href);
+    url.searchParams.set("variant", v);
+    window.history.replaceState(null, "", url);
+  };
+
+  const cta = activeTab === "integrations" && variant === "modal" ? "Add Connection" : CTA_LABELS[activeTab];
 
   return (
     <div className={`flex-1 flex flex-col pb-12 content-container ${isMobile ? "pt-[72px]" : ""}`}>
@@ -503,7 +379,7 @@ export function ConnectScreen({ isMobile = false, initialTab }: ConnectScreenPro
         {/* min-h = 40px CTA + pb-4, so tabs without a CTA don't shift the title. */}
         <h1 className="text-[26px] font-semibold text-foreground">Connect</h1>
         {cta && (
-          <Button onClick={() => {}}>
+          <Button onClick={() => activeTab === "integrations" && setCatalogOpen(true)}>
             <i className="bi bi-plus-circle text-base" />
             {cta}
           </Button>
@@ -523,7 +399,14 @@ export function ConnectScreen({ isMobile = false, initialTab }: ConnectScreenPro
           <RoutingRulesTab rules={rules} onChange={setRules} />
         </TabsContent>
         <TabsContent value="integrations" className="py-6 mt-0 flex flex-col gap-4 data-[state=inactive]:hidden">
-          <IntegrationsTab integrations={integrations} onChange={setIntegrations} />
+          <IntegrationsTab
+            integrations={integrations}
+            onChange={setIntegrations}
+            variant={variant}
+            onVariantChange={changeVariant}
+            catalogOpen={catalogOpen}
+            onCatalogOpenChange={setCatalogOpen}
+          />
         </TabsContent>
       </Tabs>
     </div>

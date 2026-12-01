@@ -506,17 +506,20 @@ export function RoutingRulesTable({
 /** Plain card table, API order, no pagination — same as prod. */
 export function IntegrationsTable({
   integrations,
+  connectionsOnly = false,
   onAuthorize,
   onDisconnect,
 }: {
   integrations: Integration[];
+  /** Hide the Authorize / Add rows: connecting happens elsewhere (the catalog). */
+  connectionsOnly?: boolean;
   onAuthorize: (integration: Integration, credential: DamCredential | null) => void;
   onDisconnect: (integration: Integration, credential: DamCredential) => void;
 }) {
   const rows = integrations.flatMap((integration) => {
     const list: { integration: Integration; credential: DamCredential | null; first: boolean; isAdd: boolean }[] =
       integration.credentials.map((credential, idx) => ({ integration, credential, first: idx === 0, isAdd: false }));
-    if (integration.credentials.length < MAX_ACCOUNTS) {
+    if (!connectionsOnly && integration.credentials.length < MAX_ACCOUNTS) {
       list.push({ integration, credential: null, first: list.length === 0, isAdd: list.length > 0 });
     }
     return list;
