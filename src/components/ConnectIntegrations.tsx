@@ -69,7 +69,8 @@ const infoFor = (i: Integration) => INFO[i.damType] ?? { description: "", can: [
 // Connect / reauthorize / disconnect flow, shared by every layout
 // ---------------------------------------------------------------------------
 
-type Flow = { integration: Integration; phase: "name" | "redirect"; name: string; replace?: DamCredential };
+/** inline: the caller shows its own progress (the catalog drawer), so no modal dialog. */
+type Flow = { integration: Integration; phase: "name" | "redirect"; name: string; replace?: DamCredential; inline?: boolean };
 
 function useConnectFlow(integrations: Integration[], setIntegrations: Dispatch<SetStateAction<Integration[]>>) {
   const latest = useRef(integrations);
@@ -119,11 +120,14 @@ function useConnectFlow(integrations: Integration[], setIntegrations: Dispatch<S
       ? redirect({ integration: i, phase: "redirect", name: i.label })
       : setFlow({ integration: i, phase: "name", name: "" });
 
-  const reauthorize = (i: Integration, c: DamCredential) => redirect({ integration: i, phase: "redirect", name: c.name, replace: c });
+  const connectInline = (i: Integration, name: string) => redirect({ integration: i, phase: "redirect", name, inline: true });
+
+  const reauthorize = (i: Integration, c: DamCredential, inline = false) =>
+    redirect({ integration: i, phase: "redirect", name: c.name, replace: c, inline });
 
   const dialogs = (
     <>
-      <Dialog open={!!flow} onOpenChange={(open) => !open && flow?.phase === "name" && setFlow(null)}>
+      <Dialog open={!!flow && !flow.inline} onOpenChange={(open) => !open && flow?.phase === "name" && setFlow(null)}>
         <DialogContent className="sm:max-w-[420px]">
           {flow?.phase === "name" ? (
             <>
@@ -184,7 +188,13 @@ function useConnectFlow(integrations: Integration[], setIntegrations: Dispatch<S
     </>
   );
 
-  return { start, reauthorize, disconnect: (integration: Integration, credential: DamCredential) => setDisconnecting({ integration, credential }), dialogs };
+  return {
+    start,
+    connectInline,
+    redirecting: flow?.phase === "redirect" ? flow.integration.damType : null,
+    reauthorize, disconnect: (integration: Integration, credential: DamCredential) => setDisconnecting({ integration, credential }),
+    dialogs,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -396,7 +406,15 @@ function CatalogPage({
   onClearAll: () => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const select = (damType: string | null) => {
+    setSelected(damType);
+    setNaming(false);
+    setName("");
+  };
   const integration = integrations.find((i) => i.damType === selected);
+  const redirecting = !!integration && flow.redirecting === integration.damType;
   const connected = integrations.filter((i) => i.credentials.length);
   const available = integrations.filter((i) => !i.credentials.length);
 
@@ -409,7 +427,7 @@ function CatalogPage({
           <h2 className="text-[14px] font-semibold">Connected</h2>
           <CardGrid>
             {connected.map((i) => (
-              <CatalogCard key={i.damType} integration={i} onClick={() => setSelected(i.damType)} />
+              <CatalogCard key={i.damType} integration={i} onClick={() => select(i.damType)} />
             ))}
           </CardGrid>
         </section>
@@ -419,12 +437,12 @@ function CatalogPage({
           <h2 className="text-[14px] font-semibold">Available</h2>
           <CardGrid>
             {available.map((i) => (
-              <CatalogCard key={i.damType} integration={i} onClick={() => setSelected(i.damType)} />
+              <CatalogCard key={i.damType} integration={i} onClick={() => select(i.damType)} />
             ))}
           </CardGrid>
         </section>
       )}
-      <Sheet open={!!integration} onOpenChange={(open) => !open && setSelected(null)}>
+      <Sheet open={!!integration} onOpenChange={(open) => !open && select(null)}>
         <SheetContent className="sm:max-w-[460px] overflow-y-auto flex flex-col gap-5">
           {integration && (
             <>
@@ -437,15 +455,49 @@ function CatalogPage({
               </SheetHeader>
               <AccountList
                 integration={integration}
-                onReauthorize={(c) => flow.reauthorize(integration, c)}
+                onReauthorize={(c) => flow.reauthorize(integration, c, true)}
                 onDisconnect={(c) => flow.disconnect(integration, c)}
               />
-              <div className="flex flex-col gap-2 items-start">
-                <ConnectButton integration={integration} onClick={() => flow.start(integration)} />
-                {integration.credentials.length > 0 && integration.credentials.length < MAX_ACCOUNTS && (
-                  <span className="text-[12px] text-muted-foreground">Name each account so you can tell them apart when creating imports.</span>
-                )}
-              </div>
+              {naming && !redirecting ? (
+                <div className="flex flex-col gap-2 border rounded-lg bg-white p-3">
+                  <label htmlFor="new-account-name" className="text-[13px] font-medium">Name this {integration.label} account</label>
+                  <Input
+                    id="new-account-name"
+                    autoFocus
+                    placeholder={`e.g. Agency ${integration.label}`}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && name.trim()) {
+                        flow.connectInline(integration, name.trim());
+                        select(integration.damType);
+                      }
+                    }}
+                  />
+                  <span className="text-[12px] text-muted-foreground">
+                    This is how you'll tell your {integration.label} accounts apart when creating imports. You'll then be taken to {integration.label} to sign in.
+                  </span>
+                  <div className="flex gap-2 justify-end">
+                    <Button variant="outline" onClick={() => setNaming(false)}>Cancel</Button>
+                    <Button
+                      disabled={!name.trim()}
+                      onClick={() => {
+                        flow.connectInline(integration, name.trim());
+                        select(integration.damType);
+                      }}
+                    >
+                      Continue to sign in
+                    </Button>
+                  </div>
+                </div>
+              ) : redirecting ? (
+                <Button disabled className="self-start">Redirecting to {integration.label}…</Button>
+              ) : (
+                <ConnectButton
+                  integration={integration}
+                  onClick={() => (integration.credentials.length === 0 ? flow.connectInline(integration, integration.label) : setNaming(true))}
+                />
+              )}
               <Capabilities integration={integration} />
             </>
           )}
